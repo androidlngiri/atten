@@ -43,3 +43,6 @@ next-env.d.ts
 
 # local SQLite data and test databases
 data/
+
+# vercel CLI
+.vercel
