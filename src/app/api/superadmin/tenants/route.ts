@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import crypto from "node:crypto";
 import { getSuperAdmin } from "@/lib/auth";
-import { getDb, nowIso } from "@/lib/db";
+import { dbAll, dbGet, dbTransaction, nowIso } from "@/lib/db";
 import { ensureSeed, json, err } from "@/lib/api";
 
 type TenantRow = {
@@ -28,10 +28,10 @@ const LIST_SQL = `
 `;
 
 export async function GET() {
-  ensureSeed();
+  await ensureSeed();
   const u = await getSuperAdmin();
   if (!u) return err("forbidden", 403);
-  const rows = getDb().prepare(LIST_SQL).all() as TenantRow[];
+  const rows = await dbAll<TenantRow>(LIST_SQL);
   return json({ tenants: rows });
 }
 
@@ -44,7 +44,7 @@ function normalizePhone(raw: string): string | null {
 }
 
 export async function POST(req: NextRequest) {
-  ensureSeed();
+  await ensureSeed();
   const u = await getSuperAdmin();
   if (!u) return err("forbidden", 403);
 
@@ -66,38 +66,36 @@ export async function POST(req: NextRequest) {
   if (!/^[a-z0-9][a-z0-9-]{1,30}$/.test(slug)) return err("slug must be 2-31 letters, numbers or dashes");
   if (!adminPhone) return err("admin phone must be a Nepali mobile number");
 
-  const db = getDb();
-  if (db.prepare(`SELECT id FROM tenants WHERE slug = ?`).get(slug)) return err("slug already used", 409);
+  if (await dbGet(`SELECT id FROM tenants WHERE slug = ?`, [slug])) return err("slug already used", 409);
 
   const tenantId = crypto.randomUUID();
-  db.exec("BEGIN");
+  const existingUser = await dbGet<{ id: string }>(`SELECT id FROM users WHERE phone_e164 = ?`, [adminPhone]);
+  const userId = existingUser?.id ?? crypto.randomUUID();
+  const steps: Array<{ sql: string; params: unknown[] }> = [
+    {
+      sql: `INSERT INTO tenants (id, legal_name, display_name, slug, status, timezone, created_at) VALUES (?,?,?,?,?,?,?)`,
+      params: [tenantId, String(body.legalName ?? "").trim() || displayName, displayName, slug, "active", "Asia/Kathmandu", nowIso()],
+    },
+    {
+      sql: `INSERT INTO attendance_policies (id, tenant_id, work_location_id, qr_ttl_seconds, geofence_enforcement, max_accuracy_m, duplicate_window_minutes, active, created_at)
+            VALUES (?,?,?,?,?,?,?,?,?)`,
+      params: [crypto.randomUUID(), tenantId, null, 30, 1, 50, 5, 1, nowIso()],
+    },
+  ];
+  if (!existingUser) {
+    steps.push({
+      sql: `INSERT INTO users (id, phone_e164, full_name, status, created_at) VALUES (?,?,?,?,?)`,
+      params: [userId, adminPhone, adminName, "active", nowIso()],
+    });
+  }
+  steps.push({
+    sql: `INSERT INTO tenant_memberships (id, tenant_id, user_id, role, status, activated_at, invited_at) VALUES (?,?,?,?,?,?,?)`,
+    params: [crypto.randomUUID(), tenantId, userId, "org_admin", "active", nowIso(), nowIso()],
+  });
+
   try {
-    db.prepare(
-      `INSERT INTO tenants (id, legal_name, display_name, slug, status, timezone, created_at) VALUES (?,?,?,?,?,?,?)`
-    ).run(tenantId, String(body.legalName ?? "").trim() || displayName, displayName, slug, "active", "Asia/Kathmandu", nowIso());
-    db.prepare(
-      `INSERT INTO attendance_policies (id, tenant_id, work_location_id, qr_ttl_seconds, geofence_enforcement, max_accuracy_m, duplicate_window_minutes, active, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?)`
-    ).run(crypto.randomUUID(), tenantId, null, 30, 1, 50, 5, 1, nowIso());
-
-    let userId = (db.prepare(`SELECT id FROM users WHERE phone_e164 = ?`).get(adminPhone) as { id: string } | undefined)?.id;
-    if (!userId) {
-      userId = crypto.randomUUID();
-      db.prepare(`INSERT INTO users (id, phone_e164, full_name, status, created_at) VALUES (?,?,?,?,?)`).run(
-        userId,
-        adminPhone,
-        adminName,
-        "active",
-        nowIso()
-      );
-    }
-    db.prepare(
-      `INSERT INTO tenant_memberships (id, tenant_id, user_id, role, status, activated_at, invited_at) VALUES (?,?,?,?,?,?,?)`
-    ).run(crypto.randomUUID(), tenantId, userId, "org_admin", "active", nowIso(), nowIso());
-
-    db.exec("COMMIT");
+    await dbTransaction(steps);
   } catch (e) {
-    db.exec("ROLLBACK");
     console.error("[SUPERADMIN] create tenant failed:", e instanceof Error ? e.message : e);
     return err("could not create organization", 500);
   }

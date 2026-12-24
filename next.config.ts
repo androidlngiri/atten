@@ -4,6 +4,8 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  // Keep the Postgres driver out of the bundler; it loads at runtime.
+  serverExternalPackages: ["pg"],
   turbopack: {
     rules: {
       "*.css": {

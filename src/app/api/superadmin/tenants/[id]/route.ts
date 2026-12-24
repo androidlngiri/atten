@@ -1,11 +1,11 @@
 import { NextRequest } from "next/server";
 import { getSuperAdmin } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { dbGet, dbRun } from "@/lib/db";
 import { ensureSeed, json, err } from "@/lib/api";
 
 /** Suspend or reactivate one organization. */
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  ensureSeed();
+  await ensureSeed();
   const u = await getSuperAdmin();
   if (!u) return err("forbidden", 403);
   const { id } = await ctx.params;
@@ -17,9 +17,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   }
   const status = String(body.status ?? "");
   if (!["active", "suspended"].includes(status)) return err("status must be active or suspended");
-  const db = getDb();
-  const row = db.prepare(`SELECT id FROM tenants WHERE id = ?`).get(id);
+  const row = await dbGet(`SELECT id FROM tenants WHERE id = ?`, [id]);
   if (!row) return err("unknown organization", 404);
-  db.prepare(`UPDATE tenants SET status = ? WHERE id = ?`).run(status, id);
+  await dbRun(`UPDATE tenants SET status = ? WHERE id = ?`, [status, id]);
   return json({ ok: true, id, status });
 }

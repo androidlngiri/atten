@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { getDb, nowIso } from "./db";
+import { dbAll, dbGet, dbRun, nowIso } from "./db";
 
 export interface OtpProvider {
   name: string;
@@ -100,12 +100,12 @@ export const OTP_MAX_PER_HOUR = 5;
  * Seconds the caller must wait before this phone may ask for another code.
  * 0 means a request is allowed. Real SMS costs money, so we limit resends.
  */
-export function otpResendWaitSeconds(phone: string): number {
-  const db = getDb();
+export async function otpResendWaitSeconds(phone: string): Promise<number> {
   const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-  const rows = db
-    .prepare(`SELECT created_at FROM otp_challenges WHERE phone_e164 = ? AND created_at > ? ORDER BY created_at DESC`)
-    .all(phone, since) as { created_at: string }[];
+  const rows = await dbAll<{ created_at: string }>(
+    `SELECT created_at FROM otp_challenges WHERE phone_e164 = ? AND created_at > ? ORDER BY created_at DESC`,
+    [phone, since]
+  );
   if (rows.length === 0) return 0;
   const newest = new Date(rows[0].created_at).getTime();
   const cooldown = Math.ceil((newest + OTP_RESEND_SECONDS * 1000 - Date.now()) / 1000);
@@ -117,31 +117,31 @@ export function otpResendWaitSeconds(phone: string): number {
   return Math.max(0, cooldown);
 }
 
-export function requestOtp(phone: string): string {
-  const db = getDb();
+export async function requestOtp(phone: string): Promise<string> {
   const code = String(Math.floor(100000 + Math.random() * 900000));
   const hash = crypto.createHash("sha256").update(code).digest("hex");
   const expires = new Date(Date.now() + OTP_MESSAGE_TTL_MINUTES * 60 * 1000).toISOString();
   // invalidate previous
-  db.prepare(`UPDATE otp_challenges SET consumed_at = ? WHERE phone_e164 = ? AND consumed_at IS NULL`).run(nowIso(), phone);
-  db.prepare(
+  await dbRun(`UPDATE otp_challenges SET consumed_at = ? WHERE phone_e164 = ? AND consumed_at IS NULL`, [nowIso(), phone]);
+  await dbRun(
     `INSERT INTO otp_challenges (id, phone_e164, purpose, code_hash, expires_at, attempts, created_at)
-     VALUES (?,?,?,?,?,?,?)`
-  ).run(crypto.randomUUID(), phone, "login", hash, expires, 0, nowIso());
+     VALUES (?,?,?,?,?,?,?)`,
+    [crypto.randomUUID(), phone, "login", hash, expires, 0, nowIso()]
+  );
   return code;
 }
 
-export function verifyOtp(phone: string, code: string): boolean {
-  const db = getDb();
-  const row = db
-    .prepare(`SELECT id, code_hash, expires_at, attempts, consumed_at FROM otp_challenges WHERE phone_e164 = ? AND purpose='login' ORDER BY created_at DESC LIMIT 1`)
-    .get(phone) as { id: string; code_hash: string; expires_at: string; attempts: number; consumed_at: string | null } | undefined;
+export async function verifyOtp(phone: string, code: string): Promise<boolean> {
+  const row = await dbGet<{ id: string; code_hash: string; expires_at: string; attempts: number; consumed_at: string | null }>(
+    `SELECT id, code_hash, expires_at, attempts, consumed_at FROM otp_challenges WHERE phone_e164 = ? AND purpose='login' ORDER BY created_at DESC LIMIT 1`,
+    [phone]
+  );
   if (!row || row.consumed_at) return false;
   if (new Date(row.expires_at) < new Date()) return false;
   if (row.attempts >= 5) return false;
   const hash = crypto.createHash("sha256").update(code).digest("hex");
-  db.prepare(`UPDATE otp_challenges SET attempts = attempts + 1 WHERE id = ?`).run(row.id);
+  await dbRun(`UPDATE otp_challenges SET attempts = attempts + 1 WHERE id = ?`, [row.id]);
   if (hash !== row.code_hash) return false;
-  db.prepare(`UPDATE otp_challenges SET consumed_at = ? WHERE id = ?`).run(nowIso(), row.id);
+  await dbRun(`UPDATE otp_challenges SET consumed_at = ? WHERE id = ?`, [nowIso(), row.id]);
   return true;
 }

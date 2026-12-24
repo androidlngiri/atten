@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { getSuperAdmin } from "@/lib/auth";
 import { createSession } from "@/lib/session";
-import { getDb } from "@/lib/db";
+import { dbGet } from "@/lib/db";
 import { ensureSeed, json, err } from "@/lib/api";
 
 /**
@@ -10,7 +10,7 @@ import { ensureSeed, json, err } from "@/lib/api";
  * returns to the platform page.
  */
 export async function POST(req: NextRequest) {
-  ensureSeed();
+  await ensureSeed();
   const u = await getSuperAdmin();
   if (!u) return err("forbidden", 403);
   let body: { tenantId?: string | null };
@@ -21,9 +21,7 @@ export async function POST(req: NextRequest) {
   }
   const tenantId = body.tenantId ? String(body.tenantId) : null;
   if (tenantId) {
-    const row = getDb().prepare(`SELECT id, status FROM tenants WHERE id = ?`).get(tenantId) as
-      | { id: string; status: string }
-      | undefined;
+    const row = await dbGet<{ id: string; status: string }>(`SELECT id, status FROM tenants WHERE id = ?`, [tenantId]);
     if (!row) return err("unknown organization", 404);
     if (row.status !== "active") return err("organization is suspended", 409);
   }

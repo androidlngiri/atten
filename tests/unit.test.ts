@@ -5,12 +5,12 @@ import { haversineMeters } from "../src/lib/geo";
 import { kathmanduDate, kathmanduTime, toKathmandu } from "../src/lib/time";
 import { issueChallenge, findChallenge } from "../src/lib/qr";
 import { requestOtp, verifyOtp, toAakashNumber, otpMessage, aakashSmsProvider, getOtpProvider, mockOtpProvider, otpResendWaitSeconds } from "../src/lib/otp";
-import { getDb, closeDb } from "../src/lib/db";
+import { dbRun, closeDb } from "../src/lib/db";
 import crypto from "node:crypto";
 import { cleanupDb } from "./env";
 
 after(async () => {
-  closeDb();
+  await closeDb();
   await cleanupDb();
 });
 
@@ -38,71 +38,64 @@ test("kathmandu time is UTC+5:45", () => {
   assert.match(toKathmandu("2026-01-01T04:15:00Z"), /10:00/);
 });
 
-test("QR challenge is found by raw token and not by a tampered token", () => {
-  const db = getDb();
+test("QR challenge is found by raw token and not by a tampered token", async () => {
   const tenantId = crypto.randomUUID();
-  db.prepare(
-    `INSERT INTO tenants (id, legal_name, display_name, slug, status, timezone, created_at) VALUES (?,?,?,?,?,?,?)`
-  ).run(tenantId, "Unit Tenant", "Unit", `unit-${tenantId}`, "active", "Asia/Kathmandu", new Date().toISOString());
+  await dbRun(`INSERT INTO tenants (id, legal_name, display_name, slug, status, timezone, created_at) VALUES (?,?,?,?,?,?,?)`, [
+    tenantId, "Unit Tenant", "Unit", `unit-${tenantId}`, "active", "Asia/Kathmandu", new Date().toISOString(),
+  ]);
 
-  const issued = issueChallenge(tenantId, "loc-1", "kiosk-1", 30);
-  const found = findChallenge(issued.rawToken);
+  const issued = await issueChallenge(tenantId, "loc-1", "kiosk-1", 30);
+  const found = await findChallenge(issued.rawToken);
   assert.ok(found);
   assert.equal(found?.tenant_id, tenantId);
   assert.equal(found?.status, "active");
-  assert.equal(findChallenge(issued.rawToken + "x"), null);
+  assert.equal(await findChallenge(issued.rawToken + "x"), null);
 });
 
-test("expired QR challenge keeps a past expiry", () => {
-  const db = getDb();
+test("expired QR challenge keeps a past expiry", async () => {
   const tenantId = crypto.randomUUID();
-  db.prepare(
-    `INSERT INTO tenants (id, legal_name, display_name, slug, status, timezone, created_at) VALUES (?,?,?,?,?,?,?)`
-  ).run(tenantId, "Unit Tenant 2", "Unit2", `unit2-${tenantId}`, "active", "Asia/Kathmandu", new Date().toISOString());
+  await dbRun(`INSERT INTO tenants (id, legal_name, display_name, slug, status, timezone, created_at) VALUES (?,?,?,?,?,?,?)`, [
+    tenantId, "Unit Tenant 2", "Unit2", `unit2-${tenantId}`, "active", "Asia/Kathmandu", new Date().toISOString(),
+  ]);
 
-  const issued = issueChallenge(tenantId, "loc-1", "kiosk-1", 1);
+  const issued = await issueChallenge(tenantId, "loc-1", "kiosk-1", 1);
   const hash = crypto.createHash("sha256").update(issued.rawToken).digest("hex");
-  db.prepare(`UPDATE qr_challenges SET expires_at = ? WHERE token_hash = ?`).run(
-    new Date(Date.now() - 1000).toISOString(),
-    hash
-  );
-  const found = findChallenge(issued.rawToken);
+  await dbRun(`UPDATE qr_challenges SET expires_at = ? WHERE token_hash = ?`, [new Date(Date.now() - 1000).toISOString(), hash]);
+  const found = await findChallenge(issued.rawToken);
   assert.ok(found);
   assert.ok(new Date(found!.expires_at).getTime() < Date.now());
 });
 
-test("OTP: wrong code fails, correct code works once", () => {
+test("OTP: wrong code fails, correct code works once", async () => {
   const phone = "+9779000000001";
-  const code = requestOtp(phone);
+  const code = await requestOtp(phone);
   assert.match(code, /^\d{6}$/);
 
-  assert.equal(verifyOtp(phone, code === "000000" ? "111111" : "000000"), false);
-  assert.equal(verifyOtp(phone, code), true);
-  assert.equal(verifyOtp(phone, code), false, "used OTP must not work again");
+  assert.equal(await verifyOtp(phone, code === "000000" ? "111111" : "000000"), false);
+  assert.equal(await verifyOtp(phone, code), true);
+  assert.equal(await verifyOtp(phone, code), false, "used OTP must not work again");
 });
 
-test("OTP: locks after five wrong attempts", () => {
+test("OTP: locks after five wrong attempts", async () => {
   const phone = "+9779000000002";
-  const code = requestOtp(phone);
+  const code = await requestOtp(phone);
   const wrong = code === "000000" ? "111111" : "000000";
-  for (let i = 0; i < 5; i++) verifyOtp(phone, wrong);
-  assert.equal(verifyOtp(phone, code), false);
+  for (let i = 0; i < 5; i++) await verifyOtp(phone, wrong);
+  assert.equal(await verifyOtp(phone, code), false);
 });
 
-test("OTP: expired code is rejected", () => {
+test("OTP: expired code is rejected", async () => {
   const phone = "+9779000000003";
-  const code = requestOtp(phone);
-  getDb()
-    .prepare(`UPDATE otp_challenges SET expires_at = ? WHERE phone_e164 = ?`)
-    .run(new Date(Date.now() - 1000).toISOString(), phone);
-  assert.equal(verifyOtp(phone, code), false);
+  const code = await requestOtp(phone);
+  await dbRun(`UPDATE otp_challenges SET expires_at = ? WHERE phone_e164 = ?`, [new Date(Date.now() - 1000).toISOString(), phone]);
+  assert.equal(await verifyOtp(phone, code), false);
 });
 
-test("OTP: a second code is blocked for the resend window", () => {
+test("OTP: a second code is blocked for the resend window", async () => {
   const phone = "+9779000000004";
-  assert.equal(otpResendWaitSeconds(phone), 0);
-  requestOtp(phone);
-  const wait = otpResendWaitSeconds(phone);
+  assert.equal(await otpResendWaitSeconds(phone), 0);
+  await requestOtp(phone);
+  const wait = await otpResendWaitSeconds(phone);
   assert.ok(wait > 50 && wait <= 60, `got ${wait}`);
 });
 

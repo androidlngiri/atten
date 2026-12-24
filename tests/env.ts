@@ -13,6 +13,9 @@ for (const suffix of ["", "-wal", "-shm"]) {
 }
 
 process.env.ATTEN_DB_PATH = dbPath;
+// Tests always use the SQLite driver, even when .env points at Postgres.
+process.env.ATTEN_FORCE_SQLITE = "1";
+delete process.env.DATABASE_URL;
 
 export const TEST_DB_PATH = dbPath;
 

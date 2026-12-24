@@ -1,5 +1,5 @@
 import { getSession } from "./session";
-import { getDb } from "./db";
+import { dbGet } from "./db";
 
 export type CurrentUser = {
   userId: string;
@@ -13,17 +13,22 @@ export type CurrentUser = {
 export async function getCurrentUser(): Promise<CurrentUser | null> {
   const s = await getSession();
   if (!s) return null;
-  const db = getDb();
   // A suspended tenant locks out everyone inside it, except the platform owner,
   // who must still be able to reactivate it.
   if (s.tenantId && s.role !== "super_admin") {
-    const t = db.prepare(`SELECT status FROM tenants WHERE id = ?`).get(s.tenantId) as { status: string } | undefined;
+    const t = await dbGet<{ status: string }>(`SELECT status FROM tenants WHERE id = ?`, [s.tenantId]);
     if (!t || t.status !== "active") return null;
   }
-  const u = db.prepare(`SELECT phone_e164, full_name FROM users WHERE id = ?`).get(s.userId) as { phone_e164: string; full_name: string | null } | undefined;
+  const u = await dbGet<{ phone_e164: string; full_name: string | null }>(
+    `SELECT phone_e164, full_name FROM users WHERE id = ?`,
+    [s.userId]
+  );
   let employeeId: string | null = null;
   if (s.tenantId) {
-    const m = db.prepare(`SELECT employee_id FROM tenant_memberships WHERE user_id = ? AND tenant_id = ?`).get(s.userId, s.tenantId) as { employee_id: string | null } | undefined;
+    const m = await dbGet<{ employee_id: string | null }>(
+      `SELECT employee_id FROM tenant_memberships WHERE user_id = ? AND tenant_id = ?`,
+      [s.userId, s.tenantId]
+    );
     employeeId = m?.employee_id ?? null;
   }
   return { userId: s.userId, tenantId: s.tenantId, role: s.role, phone: u?.phone_e164, fullName: u?.full_name ?? undefined, employeeId };

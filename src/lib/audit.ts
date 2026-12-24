@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
-import { getDb, nowIso } from "./db";
+import { dbRun, nowIso } from "./db";
 
-export function audit(params: {
+export async function audit(params: {
   tenantId: string | null;
   actorUserId: string | null;
   action: string;
@@ -12,21 +12,21 @@ export function audit(params: {
   ip?: string | null;
   userAgent?: string | null;
 }) {
-  const db = getDb();
-  db.prepare(
+  await dbRun(
     `INSERT INTO audit_logs (id, tenant_id, actor_user_id, action, entity_type, entity_id, before_snapshot, after_snapshot, ip, user_agent, created_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?)`
-  ).run(
-    crypto.randomUUID(),
-    params.tenantId,
-    params.actorUserId,
-    params.action,
-    params.entityType,
-    params.entityId ?? null,
-    params.before ? JSON.stringify(params.before) : null,
-    params.after ? JSON.stringify(params.after) : null,
-    params.ip ?? null,
-    params.userAgent ?? null,
-    nowIso()
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    [
+      crypto.randomUUID(),
+      params.tenantId,
+      params.actorUserId,
+      params.action,
+      params.entityType,
+      params.entityId ?? null,
+      params.before ? JSON.stringify(params.before) : null,
+      params.after ? JSON.stringify(params.after) : null,
+      params.ip ?? null,
+      params.userAgent ?? null,
+      nowIso(),
+    ]
   );
 }
