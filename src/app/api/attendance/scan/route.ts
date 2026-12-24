@@ -1,13 +1,12 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { dbGet, dbRun } from "@/lib/db";
-import { ensureSeed, json, err } from "@/lib/api";
+import { json, err } from "@/lib/api";
 import { findChallenge } from "@/lib/qr";
 import { haversineMeters } from "@/lib/geo";
 import crypto from "node:crypto";
 
 export async function POST(req: NextRequest) {
-  await ensureSeed();
   const u = await getCurrentUser();
   if (!u?.tenantId || !u.employeeId) return err("unauthorized", 401);
   try {

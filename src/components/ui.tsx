@@ -228,6 +228,42 @@ export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input className={`${inputCls} ${className}`} {...rest} />;
 }
 
+/**
+ * Nepali mobile number. The country code is fixed, so people type 10 digits.
+ * Parent state keeps the national digits; add COUNTRY_CODE when sending.
+ */
+export function PhoneInput({
+  value,
+  onChange,
+  id,
+  className = "",
+  ...rest
+}: {
+  id?: string;
+  value: string;
+  onChange: (nationalDigits: string) => void;
+  className?: string;
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
+  return (
+    <div className={`flex items-stretch ${className}`}>
+      <span className="flex select-none items-center rounded-l-xl border border-r-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-600">
+        +977
+      </span>
+      <input
+        id={id}
+        type="tel"
+        inputMode="numeric"
+        autoComplete="tel-national"
+        maxLength={10}
+        value={value}
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 10))}
+        className={`${inputCls} rounded-l-none`}
+        {...rest}
+      />
+    </div>
+  );
+}
+
 export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
   const { className = "", ...rest } = props;
   return <select className={`${inputCls} ${className}`} {...rest} />;

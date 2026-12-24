@@ -1,11 +1,11 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { dbAll, dbRun } from "@/lib/db";
-import { ensureSeed, json, err } from "@/lib/api";
+import { dbAll, dbGet, dbRun } from "@/lib/db";
+import { json, err } from "@/lib/api";
+import { normalizePhone } from "@/lib/phone";
 import crypto from "node:crypto";
 
 export async function GET() {
-  await ensureSeed();
   const u = await getCurrentUser();
   if (!u?.tenantId) return err("unauthorized", 401);
   const rows = await dbAll(
@@ -30,21 +30,27 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  await ensureSeed();
   const u = await getCurrentUser();
   if (!u?.tenantId) return err("unauthorized", 401);
   if (!["org_admin", "super_admin", "hr_manager"].includes(u.role)) return err("forbidden", 403);
   try {
     const b = await req.json();
+    const phone = normalizePhone(String(b.phone ?? ""));
+    if (!phone) return err("phone must be a 10 digit Nepali mobile number");
+    const fullName = String(b.fullName ?? "").trim();
+    const employeeCode = String(b.employeeCode ?? "").trim();
+    if (!fullName || !employeeCode) return err("name and employee code required");
+    const taken = await dbGet(`SELECT id FROM employees WHERE tenant_id = ? AND phone = ?`, [u.tenantId, phone]);
+    if (taken) return err("another employee already uses this phone", 409);
     const empId = crypto.randomUUID();
     await dbRun(
       `INSERT INTO employees (id, tenant_id, employee_code, full_name, phone, branch_id, department_id, designation, employment_status, joined_on, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
       [
         empId,
         u.tenantId,
-        b.employeeCode,
-        b.fullName,
-        b.phone,
+        employeeCode,
+        fullName,
+        phone,
         b.branchId ?? null,
         b.departmentId ?? null,
         b.designation ?? null,
@@ -53,11 +59,14 @@ export async function POST(req: NextRequest) {
         new Date().toISOString(),
       ]
     );
-    // user + membership
-    const uid = crypto.randomUUID();
-    await dbRun(`INSERT INTO users (id, phone_e164, full_name, status, created_at) VALUES (?,?,?,?,?)`, [
-      uid, b.phone, b.fullName, "active", new Date().toISOString(),
-    ]);
+    // user + membership: reuse the account when this phone already signs in elsewhere
+    const existingUser = await dbGet<{ id: string }>(`SELECT id FROM users WHERE phone_e164 = ?`, [phone]);
+    const uid = existingUser?.id ?? crypto.randomUUID();
+    if (!existingUser) {
+      await dbRun(`INSERT INTO users (id, phone_e164, full_name, status, created_at) VALUES (?,?,?,?,?)`, [
+        uid, phone, fullName, "active", new Date().toISOString(),
+      ]);
+    }
     await dbRun(`UPDATE employees SET user_id = ? WHERE id = ?`, [uid, empId]);
     await dbRun(
       `INSERT INTO tenant_memberships (id, tenant_id, user_id, employee_id, role, status, activated_at, invited_at) VALUES (?,?,?,?,?,?,?,?)`,

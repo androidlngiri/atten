@@ -1,12 +1,11 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { dbAll, dbGet, dbRun } from "@/lib/db";
-import { ensureSeed, json, err } from "@/lib/api";
+import { json, err } from "@/lib/api";
 import crypto from "node:crypto";
 import { audit } from "@/lib/audit";
 
 export async function GET() {
-  await ensureSeed();
   const u = await getCurrentUser();
   if (!u?.tenantId) return err("unauthorized", 401);
   let rows;
@@ -24,7 +23,6 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  await ensureSeed();
   const u = await getCurrentUser();
   if (!u?.tenantId || !u.employeeId) return err("unauthorized", 401);
   const b = await req.json();
@@ -38,7 +36,6 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  await ensureSeed();
   const u = await getCurrentUser();
   if (!u?.tenantId) return err("unauthorized", 401);
   if (!["org_admin", "super_admin", "hr_manager", "branch_manager"].includes(u.role)) return err("forbidden", 403);

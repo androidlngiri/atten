@@ -379,6 +379,11 @@ function toPostgres(sql: string): string {
     .replace(/\?/g, () => `$${++n}`);
 }
 
+/** Creates the tables and indexes if they are missing. Safe to call often. */
+export async function dbReady(): Promise<void> {
+  await ensure();
+}
+
 export async function dbAll<T = Row>(sql: string, params: unknown[] = []): Promise<T[]> {
   await ensure();
   if (pool) {

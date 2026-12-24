@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import crypto from "node:crypto";
 import path from "node:path";
 import { TEST_DB_PATH } from "./env";
+import { dbReady } from "../src/lib/db";
 
 const PORT = Number(process.env.ATTEN_TEST_PORT || 3517);
 export const BASE = `http://127.0.0.1:${PORT}`;
@@ -126,6 +127,70 @@ export async function login(phone: string, code = "123456"): Promise<Jar> {
   const res = await api(jar, "/api/auth/otp/verify", { body: { phone, code } });
   if (res.status !== 200) throw new Error(`login failed for ${phone}: ${res.status} ${res.text}`);
   return jar;
+}
+
+/**
+ * Test fixture. The app itself seeds nothing, so every test that needs an
+ * organization creates one here, straight in the test SQLite file.
+ */
+export async function seedTestOrg(): Promise<{
+  tenantId: string;
+  adminPhone: string;
+  employeePhone: string;
+  employeeName: string;
+  location: { lat: number; lon: number };
+}> {
+  await dbReady();
+  const d = db();
+  const now = new Date().toISOString();
+  const tenantId = crypto.randomUUID();
+  const userId = crypto.randomUUID();
+  const employeeUserId = crypto.randomUUID();
+  const employeeId = crypto.randomUUID();
+  const locationId = crypto.randomUUID();
+  const shiftId = crypto.randomUUID();
+  const kioskId = crypto.randomUUID();
+  const credential = crypto.randomBytes(24).toString("base64url");
+  const location = { lat: 27.7172, lon: 85.324 };
+
+  d.prepare(`INSERT INTO tenants (id, legal_name, display_name, slug, status, timezone, created_at) VALUES (?,?,?,?,?,?,?)`).run(
+    tenantId, "Test Cooperative", "Test", `test-${tenantId}`, "active", "Asia/Kathmandu", now
+  );
+  d.prepare(
+    `INSERT INTO work_locations (id, tenant_id, branch_id, name, type, latitude, longitude, geofence_radius_m, max_allowed_accuracy_m, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+  ).run(locationId, tenantId, null, "Test Office", "office", location.lat, location.lon, 100, 50, "active", now);
+  d.prepare(
+    `INSERT INTO shifts (id, tenant_id, name, start_time, end_time, grace_minutes, late_after_minutes, early_departure_minutes, overnight, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`
+  ).run(shiftId, tenantId, "Office 10-6", "10:00", "18:00", 10, 15, 15, 0, now);
+  d.prepare(
+    `INSERT INTO attendance_policies (id, tenant_id, work_location_id, qr_ttl_seconds, geofence_enforcement, max_accuracy_m, duplicate_window_minutes, active, created_at) VALUES (?,?,?,?,?,?,?,?,?)`
+  ).run(crypto.randomUUID(), tenantId, null, 30, 1, 50, 5, 1, now);
+
+  d.prepare(`INSERT INTO users (id, phone_e164, full_name, status, created_at) VALUES (?,?,?,?,?)`).run(
+    userId, "+9779800000000", "Test Admin", "active", now
+  );
+  d.prepare(
+    `INSERT INTO tenant_memberships (id, tenant_id, user_id, role, status, activated_at, invited_at) VALUES (?,?,?,?,?,?,?)`
+  ).run(crypto.randomUUID(), tenantId, userId, "org_admin", "active", now, now);
+
+  d.prepare(`INSERT INTO users (id, phone_e164, full_name, status, created_at) VALUES (?,?,?,?,?)`).run(
+    employeeUserId, "+9779811111111", "Test Employee", "active", now
+  );
+  d.prepare(
+    `INSERT INTO employees (id, tenant_id, employee_code, user_id, full_name, phone, employment_status, created_at) VALUES (?,?,?,?,?,?,?,?)`
+  ).run(employeeId, tenantId, "E001", employeeUserId, "Test Employee", "+9779811111111", "active", now);
+  d.prepare(
+    `INSERT INTO tenant_memberships (id, tenant_id, user_id, employee_id, role, status, activated_at, invited_at) VALUES (?,?,?,?,?,?,?,?)`
+  ).run(crypto.randomUUID(), tenantId, employeeUserId, employeeId, "employee", "active", now, now);
+  d.prepare(
+    `INSERT INTO employee_shift_assignments (id, tenant_id, employee_id, shift_id, work_location_id, effective_from, weekdays) VALUES (?,?,?,?,?,?,?)`
+  ).run(crypto.randomUUID(), tenantId, employeeId, shiftId, locationId, "2026-01-01", "1,2,3,4,5");
+
+  d.prepare(
+    `INSERT INTO kiosk_devices (id, tenant_id, work_location_id, device_name, credential_hash, credential_plain, status, created_at) VALUES (?,?,?,?,?,?,?,?)`
+  ).run(kioskId, tenantId, locationId, "Test Display", crypto.createHash("sha256").update(credential).digest("hex"), credential, "active", now);
+
+  return { tenantId, adminPhone: "+9779800000000", employeePhone: "+9779811111111", employeeName: "Test Employee", location };
 }
 
 export function getKioskCredential(): { id: string; credential: string; workLocationId: string } {

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { haversineMeters } from "../src/lib/geo";
 import { kathmanduDate, kathmanduTime, toKathmandu } from "../src/lib/time";
 import { issueChallenge, findChallenge } from "../src/lib/qr";
-import { requestOtp, verifyOtp, toAakashNumber, otpMessage, aakashSmsProvider, getOtpProvider, mockOtpProvider, otpResendWaitSeconds } from "../src/lib/otp";
+import { requestOtp, verifyOtp, toAakashNumber, otpMessage, aakashSmsProvider, getOtpProvider, otpResendWaitSeconds } from "../src/lib/otp";
 import { dbRun, closeDb } from "../src/lib/db";
 import crypto from "node:crypto";
 import { cleanupDb } from "./env";
@@ -139,21 +139,17 @@ test("Aakash: provider throws on rejected token and hides the token", async () =
   );
 });
 
-test("OTP sender: mock unless a token is set", () => {
+test("OTP sender: Aakash only, no mock fallback", () => {
   const old = { p: process.env.OTP_PROVIDER, t: process.env.AAKASH_SMS_AUTH_TOKEN };
   delete process.env.OTP_PROVIDER;
   delete process.env.AAKASH_SMS_AUTH_TOKEN;
-  assert.equal(getOtpProvider().name, mockOtpProvider.name);
+  assert.throws(() => getOtpProvider(), /AAKASH_SMS_AUTH_TOKEN/);
 
   process.env.AAKASH_SMS_AUTH_TOKEN = "secret-token";
   assert.equal(getOtpProvider().name, "aakash");
 
   process.env.OTP_PROVIDER = "mock";
-  assert.equal(getOtpProvider().name, "mock");
-
-  process.env.OTP_PROVIDER = "aakash";
-  delete process.env.AAKASH_SMS_AUTH_TOKEN;
-  assert.throws(() => getOtpProvider(), /AAKASH_SMS_AUTH_TOKEN/);
+  assert.equal(getOtpProvider().name, "aakash");
 
   if (old.p === undefined) delete process.env.OTP_PROVIDER;
   else process.env.OTP_PROVIDER = old.p;

@@ -1,9 +1,8 @@
 import { getCurrentUser } from "@/lib/auth";
 import { dbAll, dbGet } from "@/lib/db";
-import { ensureSeed, json, err } from "@/lib/api";
+import { json, err } from "@/lib/api";
 
 export async function GET() {
-  await ensureSeed();
   const u = await getCurrentUser();
   if (!u?.tenantId) return err("unauthorized", 401);
   const today = new Date().toISOString().slice(0, 10);

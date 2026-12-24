@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { getSuperAdmin } from "@/lib/auth";
 import { createSession } from "@/lib/session";
 import { dbGet } from "@/lib/db";
-import { ensureSeed, json, err } from "@/lib/api";
+import { json, err } from "@/lib/api";
 
 /**
  * Sets which organization the platform owner works inside. The role stays
@@ -10,7 +10,6 @@ import { ensureSeed, json, err } from "@/lib/api";
  * returns to the platform page.
  */
 export async function POST(req: NextRequest) {
-  await ensureSeed();
   const u = await getSuperAdmin();
   if (!u) return err("forbidden", 403);
   let body: { tenantId?: string | null };

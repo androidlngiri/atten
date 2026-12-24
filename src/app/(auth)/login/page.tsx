@@ -1,7 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Field, Input } from "@/components/ui";
+import { Button, Field, Input, PhoneInput } from "@/components/ui";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -10,6 +10,14 @@ export default function LoginPage() {
   const [step, setStep] = useState<"phone" | "otp">("phone");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [needsOwner, setNeedsOwner] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/setup")
+      .then((r) => r.json())
+      .then((d) => setNeedsOwner(Boolean(d.needsOwner)))
+      .catch(() => setNeedsOwner(false));
+  }, []);
 
   const requestOTP = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,7 +137,7 @@ export default function LoginPage() {
             <p className="mt-1.5 text-sm leading-relaxed text-slate-500">
               {step === "phone"
                 ? "Enter your phone number. We will send a 6 digit code."
-                : `Enter the code sent to ${phone}.`}
+                : `Enter the code sent to +977 ${phone}.`}
             </p>
 
             {error && (
@@ -140,24 +148,23 @@ export default function LoginPage() {
 
             {step === "phone" ? (
               <form className="mt-6 space-y-5" onSubmit={requestOTP}>
-                <Field
-                  label="Phone number"
-                  hint="Use the full number with country code, for example +9779800000000."
-                >
-                  <Input
+                <Field label="Mobile number" hint="Type the 10 digit number. We add +977 for you.">
+                  <PhoneInput
                     id="phone"
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="tel"
-                    placeholder="+97798XXXXXX"
+                    placeholder="98XXXXXXXX"
                     required
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={setPhone}
                   />
                 </Field>
-                <Button type="submit" disabled={loading} className="w-full">
+                <Button type="submit" disabled={loading || phone.length !== 10} className="w-full">
                   {loading ? "Sending…" : "Send code"}
                 </Button>
+                {needsOwner && (
+                  <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                    No owner exists yet. <a className="underline" href="/setup">Set up the platform</a> first.
+                  </p>
+                )}
               </form>
             ) : (
               <form className="mt-6 space-y-5" onSubmit={verifyOTP}>

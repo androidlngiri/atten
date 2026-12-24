@@ -1,11 +1,10 @@
 import { NextRequest } from "next/server";
 import { getSuperAdmin } from "@/lib/auth";
 import { dbGet, dbRun } from "@/lib/db";
-import { ensureSeed, json, err } from "@/lib/api";
+import { json, err } from "@/lib/api";
 
 /** Suspend or reactivate one organization. */
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  await ensureSeed();
   const u = await getSuperAdmin();
   if (!u) return err("forbidden", 403);
   const { id } = await ctx.params;

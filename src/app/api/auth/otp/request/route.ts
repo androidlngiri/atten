@@ -1,14 +1,14 @@
 import { NextRequest } from "next/server";
 import { requestOtp, getOtpProvider, otpResendWaitSeconds } from "@/lib/otp";
-import { ensureSeed, json, err } from "@/lib/api";
+import { json, err } from "@/lib/api";
 import { dbGet, dbRun, nowIso } from "@/lib/db";
+import { normalizePhone } from "@/lib/phone";
 
 export async function POST(req: NextRequest) {
-  await ensureSeed();
   try {
     const body = await req.json();
-    const phone = String(body.phone || "").trim();
-    if (!phone) return err("phone required");
+    const phone = normalizePhone(String(body.phone || ""));
+    if (!phone) return err("enter a 10 digit mobile number");
     // Only a known phone may log in.
     const u = await dbGet(`SELECT id FROM users WHERE phone_e164 = ?`, [phone]);
     if (!u) return err("unknown phone", 404);

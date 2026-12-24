@@ -12,6 +12,7 @@ import {
   Input,
   Loading,
   PageHeader,
+  PhoneInput,
   SectionTitle,
   Select,
   Table,
@@ -135,11 +136,11 @@ function EmployeesPageContent() {
               required
             />
           </Field>
-          <Field label="Phone number">
-            <Input
-              placeholder="+9779800000000"
+          <Field label="Mobile number" hint="Type the 10 digit number. We add +977 for you.">
+            <PhoneInput
+              placeholder="98XXXXXXXX"
               value={form.phone || ""}
-              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              onChange={(v) => setForm({ ...form, phone: v })}
               required
             />
           </Field>

@@ -1,11 +1,10 @@
 import { NextRequest } from "next/server";
 import { dbGet, dbRun } from "@/lib/db";
-import { ensureSeed, json, err } from "@/lib/api";
+import { json, err } from "@/lib/api";
 import { issueChallenge } from "@/lib/qr";
 import crypto from "node:crypto";
 
 export async function GET(req: NextRequest) {
-  await ensureSeed();
   const url = new URL(req.url);
   const kioskId = url.searchParams.get("kioskId");
   const credential = url.searchParams.get("credential");

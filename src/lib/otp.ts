@@ -6,13 +6,6 @@ export interface OtpProvider {
   send(phone: string, code: string): Promise<void>;
 }
 
-export const mockOtpProvider: OtpProvider = {
-  name: "mock",
-  async send(phone, code) {
-    console.log(`[MOCK OTP] phone=${phone} code=${code}`);
-  },
-};
-
 export const OTP_MESSAGE_TTL_MINUTES = 5;
 
 export function otpMessage(code: string): string {
@@ -74,23 +67,14 @@ export function aakashSmsProvider(opts?: Partial<AakashOptions>): OtpProvider {
 }
 
 /**
- * Picks the sender from the environment.
- * OTP_PROVIDER=aakash (or just a token present) uses real SMS; anything else
- * uses the console mock. Production must never fall back to the mock.
+ * Only one sender exists: Aakash SMS. There is no mock and no console fallback,
+ * so a login code always reaches a real phone or the request fails.
  */
 export function getOtpProvider(): OtpProvider {
-  const choice = (process.env.OTP_PROVIDER ?? "").trim().toLowerCase();
-  const hasToken = Boolean(process.env.AAKASH_SMS_AUTH_TOKEN);
-  if (choice === "mock" || choice === "console") return mockOtpProvider;
-  if (choice === "aakash" || choice === "sms") {
-    if (!hasToken) throw new Error("OTP_PROVIDER=aakash but AAKASH_SMS_AUTH_TOKEN is not set");
-    return aakashSmsProvider();
+  if (!process.env.AAKASH_SMS_AUTH_TOKEN) {
+    throw new Error("AAKASH_SMS_AUTH_TOKEN is not set, so no login code can be sent");
   }
-  if (hasToken) return aakashSmsProvider();
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("No SMS sender configured: set AAKASH_SMS_AUTH_TOKEN");
-  }
-  return mockOtpProvider;
+  return aakashSmsProvider();
 }
 
 export const OTP_RESEND_SECONDS = 60;
@@ -117,7 +101,7 @@ export async function otpResendWaitSeconds(phone: string): Promise<number> {
   return Math.max(0, cooldown);
 }
 
-export async function requestOtp(phone: string): Promise<string> {
+export async function requestOtp(phone: string, purpose: "login" | "setup" = "login"): Promise<string> {
   const code = String(Math.floor(100000 + Math.random() * 900000));
   const hash = crypto.createHash("sha256").update(code).digest("hex");
   const expires = new Date(Date.now() + OTP_MESSAGE_TTL_MINUTES * 60 * 1000).toISOString();
@@ -126,15 +110,15 @@ export async function requestOtp(phone: string): Promise<string> {
   await dbRun(
     `INSERT INTO otp_challenges (id, phone_e164, purpose, code_hash, expires_at, attempts, created_at)
      VALUES (?,?,?,?,?,?,?)`,
-    [crypto.randomUUID(), phone, "login", hash, expires, 0, nowIso()]
+    [crypto.randomUUID(), phone, purpose, hash, expires, 0, nowIso()]
   );
   return code;
 }
 
-export async function verifyOtp(phone: string, code: string): Promise<boolean> {
+export async function verifyOtp(phone: string, code: string, purpose: "login" | "setup" = "login"): Promise<boolean> {
   const row = await dbGet<{ id: string; code_hash: string; expires_at: string; attempts: number; consumed_at: string | null }>(
-    `SELECT id, code_hash, expires_at, attempts, consumed_at FROM otp_challenges WHERE phone_e164 = ? AND purpose='login' ORDER BY created_at DESC LIMIT 1`,
-    [phone]
+    `SELECT id, code_hash, expires_at, attempts, consumed_at FROM otp_challenges WHERE phone_e164 = ? AND purpose = ? ORDER BY created_at DESC LIMIT 1`,
+    [phone, purpose]
   );
   if (!row || row.consumed_at) return false;
   if (new Date(row.expires_at) < new Date()) return false;

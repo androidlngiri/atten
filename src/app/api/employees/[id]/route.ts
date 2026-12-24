@@ -1,11 +1,10 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { dbAll, dbGet } from "@/lib/db";
-import { ensureSeed, json, err } from "@/lib/api";
+import { json, err } from "@/lib/api";
 
 /** One employee with everything a manager needs to drill into. */
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  await ensureSeed();
   const u = await getCurrentUser();
   if (!u?.tenantId) return err("unauthorized", 401);
   const { id } = await ctx.params;

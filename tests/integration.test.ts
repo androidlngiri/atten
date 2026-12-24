@@ -6,6 +6,7 @@ import {
   api,
   db,
   login,
+  seedTestOrg,
   startServer,
   stopServer,
   closeDb,
@@ -15,9 +16,11 @@ import {
 } from "./helpers";
 import { cleanupDb } from "./env";
 
-const ADMIN_PHONE = "+9779800000000";
-const EMPLOYEE_PHONE = "+9779811111111";
-const DIPNAGAR = { lat: 27.7172, lon: 85.324 };
+// Filled in before() once the test database has its tables.
+let fixture: Awaited<ReturnType<typeof seedTestOrg>>;
+let ADMIN_PHONE = "";
+let EMPLOYEE_PHONE = "";
+let DIPNAGAR = { lat: 0, lon: 0 };
 
 let admin: Jar;
 let employee: Jar;
@@ -26,9 +29,11 @@ let tenantBEmployeeId: string;
 let tenantBUserId: string;
 
 before(async () => {
+  fixture = await seedTestOrg();
+  ADMIN_PHONE = fixture.adminPhone;
+  EMPLOYEE_PHONE = fixture.employeePhone;
+  DIPNAGAR = fixture.location;
   await startServer();
-  // First request seeds the demo tenant.
-  await api({}, "/api/auth/me");
   admin = await login(ADMIN_PHONE);
   employee = await login(EMPLOYEE_PHONE);
 
@@ -83,11 +88,11 @@ test("unauthenticated attendance and export are rejected", async () => {
   assert.equal((await api(empty, "/api/audit")).status, 401);
 });
 
-test("admin can list the seeded employees", async () => {
+test("admin can list the employees of their organization", async () => {
   const res = await api(admin, "/api/employees");
   assert.equal(res.status, 200);
-  assert.equal(res.data.employees.length, 3);
-  assert.ok(res.data.employees.some((e: any) => e.employee_code === "E001"));
+  assert.equal(res.data.employees.length, 1);
+  assert.equal(res.data.employees[0].employee_code, "E001");
 });
 
 test("employee cannot read the audit log", async () => {
@@ -101,7 +106,7 @@ test("tenant B cannot see tenant A attendance or export it", async () => {
 
   const csv = await api(tenantB, "/api/export/attendance");
   assert.equal(csv.status, 200);
-  assert.ok(!csv.text.includes("Ram Bahadur"), "export leaked another tenant's employee");
+  assert.ok(!csv.text.includes(fixture.employeeName), "export leaked another tenant's employee");
 });
 
 test("kiosk QR requires the right credential and active kiosk", async () => {

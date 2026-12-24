@@ -1,14 +1,13 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { dbGet } from "@/lib/db";
-import { ensureSeed, json, err } from "@/lib/api";
+import { json, err } from "@/lib/api";
 
 /**
  * One kiosk, with its pairing credential so an admin can reopen the display.
  * The credential is the same value shown once at creation.
  */
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  await ensureSeed();
   const u = await getCurrentUser();
   if (!u?.tenantId) return err("unauthorized", 401);
   if (!["org_admin", "super_admin"].includes(u.role)) return err("forbidden", 403);

@@ -2,13 +2,13 @@ import { NextRequest } from "next/server";
 import { verifyOtp } from "@/lib/otp";
 import { createSession } from "@/lib/session";
 import { dbGet } from "@/lib/db";
-import { ensureSeed, json, err } from "@/lib/api";
+import { json, err } from "@/lib/api";
+import { normalizePhone } from "@/lib/phone";
 
 export async function POST(req: NextRequest) {
-  await ensureSeed();
   try {
     const body = await req.json();
-    const phone = String(body.phone || "").trim();
+    const phone = normalizePhone(String(body.phone || ""));
     const code = String(body.code || "").trim();
     if (!phone || !code) return err("phone and code required");
     const ok = await verifyOtp(phone, code);

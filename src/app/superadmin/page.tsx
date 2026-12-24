@@ -10,6 +10,7 @@ import {
   Field,
   FilterTabs,
   Input,
+  PhoneInput,
   Loading,
   PageHeader,
   SectionTitle,
@@ -177,11 +178,11 @@ function SuperAdminContent() {
               onChange={(e) => setForm({ ...form, adminName: e.target.value })}
             />
           </Field>
-          <Field label="Admin phone" hint="Login phone for the first admin.">
-            <Input
-              placeholder="+9779857076195"
+          <Field label="Admin mobile" hint="This number signs in as the first admin. Type 10 digits.">
+            <PhoneInput
+              placeholder="98XXXXXXXX"
               value={form.adminPhone || ""}
-              onChange={(e) => setForm({ ...form, adminPhone: e.target.value })}
+              onChange={(v) => setForm({ ...form, adminPhone: v })}
               required
             />
           </Field>

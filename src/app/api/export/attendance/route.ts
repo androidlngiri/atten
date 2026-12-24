@@ -1,10 +1,9 @@
 import { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { dbAll } from "@/lib/db";
-import { ensureSeed, err } from "@/lib/api";
+import { err } from "@/lib/api";
 
 export async function GET(req: NextRequest) {
-  await ensureSeed();
   const u = await getCurrentUser();
   if (!u?.tenantId) return err("unauthorized", 401);
   const url = new URL(req.url);

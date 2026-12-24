@@ -2,7 +2,8 @@ import { NextRequest } from "next/server";
 import crypto from "node:crypto";
 import { getSuperAdmin } from "@/lib/auth";
 import { dbAll, dbGet, dbTransaction, nowIso } from "@/lib/db";
-import { ensureSeed, json, err } from "@/lib/api";
+import { json, err } from "@/lib/api";
+import { normalizePhone } from "@/lib/phone";
 
 type TenantRow = {
   id: string;
@@ -28,23 +29,13 @@ const LIST_SQL = `
 `;
 
 export async function GET() {
-  await ensureSeed();
   const u = await getSuperAdmin();
   if (!u) return err("forbidden", 403);
   const rows = await dbAll<TenantRow>(LIST_SQL);
   return json({ tenants: rows });
 }
 
-/** Accepts 9857076195, 9779857076195 or +9779857076195. */
-function normalizePhone(raw: string): string | null {
-  const digits = raw.replace(/\D/g, "");
-  if (/^9779\d{9}$/.test(digits)) return `+${digits}`;
-  if (/^9\d{9}$/.test(digits)) return `+977${digits}`;
-  return null;
-}
-
 export async function POST(req: NextRequest) {
-  await ensureSeed();
   const u = await getSuperAdmin();
   if (!u) return err("forbidden", 403);
 
